@@ -1,0 +1,16 @@
+@import "tailwindcss";
+
+:root {
+  --background: #000000;
+  --foreground: #ffffff;
+}
+
+body {
+  background: #030712; /* Dark Gray 950 */
+  color: #f3f4f6; /* Gray 100 */
+}
+
+@theme {
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
