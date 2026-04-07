@@ -14,12 +14,22 @@ export default function SchedulePage() {
   const [authDatabase, setAuthDatabase] = useState('admin');
   const [dbVersion, setDbVersion] = useState('16');
   const [cronExpression, setCronExpression] = useState('0 2 * * *');
+  const [retention, setRetention] = useState(0);
+  const [retentionType, setRetentionType] = useState<'count' | 'days'>('count');
   
   // SSL Certificates
   const [showSSL, setShowSSL] = useState(false);
   const [caCert, setCaCert] = useState('');
   const [clientCert, setClientCert] = useState('');
   const [clientKey, setClientKey] = useState('');
+  
+  // SSH Tunneling
+  const [showSsh, setShowSsh] = useState(false);
+  const [sshHost, setSshHost] = useState('');
+  const [sshUser, setSshUser] = useState('');
+  const [sshKey, setSshKey] = useState('');
+
+  const [mssqlBackupType, setMssqlBackupType] = useState('bacpac');
   
   const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
   const [message, setMessage] = useState('');
@@ -82,11 +92,17 @@ export default function SchedulePage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ 
           dbType, host, port, username, password, database, targetDirectory, filename, cronExpression,
+          retention,
+          retentionType,
           authDatabase: dbType === 'mongodb' ? authDatabase : undefined,
           dbVersion: dbType === 'postgresql' ? dbVersion : undefined,
           caCert: showSSL ? caCert : undefined,
           clientCert: showSSL ? clientCert : undefined,
           clientKey: showSSL ? clientKey : undefined,
+          sshHost: showSsh ? sshHost : undefined,
+          sshUser: showSsh ? sshUser : undefined,
+          sshKey: showSsh ? sshKey : undefined,
+          mssqlBackupType: dbType === 'mssql' ? mssqlBackupType : undefined,
         }),
       });
       
@@ -215,6 +231,42 @@ export default function SchedulePage() {
               </div>
             </div>
 
+            <div className="space-y-2 pb-2">
+              <div className="flex items-center justify-between">
+                <label className="text-[11px] font-semibold text-purple-400 uppercase tracking-widest">Retention Policy</label>
+                <div className="flex bg-gray-900/60 rounded-lg p-0.5 border border-gray-800">
+                  <button
+                    type="button"
+                    onClick={() => setRetentionType('count')}
+                    className={`px-3 py-1 rounded-md text-[9px] font-bold transition-all duration-200 ${retentionType === 'count' ? 'bg-purple-900/40 text-purple-300 shadow-[0_0_10px_rgba(168,85,247,0.1)] border border-purple-500/20' : 'text-gray-500 hover:text-gray-400'}`}
+                  >
+                    MAX COUNT
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRetentionType('days')}
+                    className={`px-3 py-1 rounded-md text-[9px] font-bold transition-all duration-200 ${retentionType === 'days' ? 'bg-blue-900/40 text-blue-300 shadow-[0_0_10px_rgba(59,130,246,0.1)] border border-blue-500/20' : 'text-gray-500 hover:text-gray-400'}`}
+                  >
+                    MAX DAYS
+                  </button>
+                </div>
+              </div>
+              <div className="relative">
+                <input 
+                  type="number" 
+                  min="0" 
+                  value={retention} 
+                  onChange={(e) => setRetention(parseInt(e.target.value) || 0)} 
+                  className="w-full bg-gray-950 border border-purple-500/20 rounded-md px-3 py-2 text-sm focus:ring-1 focus:ring-purple-500 outline-none transition-all font-mono text-xs pr-16"
+                  placeholder="0 = Keep infinitely"
+                />
+                <div className="absolute right-3 top-1/2 -translate-y-1/2 text-[9px] font-bold text-gray-500 pointer-events-none uppercase tracking-widest">
+                  {retentionType === 'count' ? 'Backups' : 'Days'}
+                </div>
+              </div>
+              <p className="text-[9px] text-gray-500 italic mt-1">Set to 0 for unlimited. Only applies to automated runs.</p>
+            </div>
+
             {dbType === 'mongodb' && (
               <div className="space-y-1">
                 <label className="text-[11px] font-semibold text-purple-400 uppercase tracking-widest">Auth Database (authSource)</label>
@@ -328,6 +380,16 @@ export default function SchedulePage() {
                       <div className="flex items-center gap-2 mb-1">
                         <span className="capitalize px-1.5 py-0.5 rounded text-[9px] font-bold bg-purple-900/50 text-purple-300 border border-purple-500/20">{job.dbType}</span>
                         <h4 className="font-bold text-sm text-gray-100">{job.database}</h4>
+                        {job.retention > 0 && (
+                          <span className={`px-1.5 py-0.5 rounded text-[8px] font-bold uppercase border min-w-max 
+                            ${job.retentionType === 'days' 
+                              ? 'bg-blue-900/40 text-blue-300 border-blue-500/20' 
+                              : 'bg-purple-900/40 text-purple-300 border-purple-500/20'
+                            }`}
+                          >
+                            Keep {job.retention} {job.retentionType === 'days' ? 'Days' : 'Backups'}
+                          </span>
+                        )}
                         {job.dbType === 'postgresql' && job.dbVersion && <span className="text-[9px] text-gray-500 italic">v{job.dbVersion}</span>}
                         {job.authDatabase && <span className="text-[9px] text-gray-500 italic">via {job.authDatabase}</span>}
                       </div>

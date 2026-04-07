@@ -8,13 +8,18 @@ RUN apt-get update && apt-get install -y \
     libicu-dev \
     gnupg2 \
     lsb-release \
+    openssh-client \
     && curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | gpg --dearmor -o /etc/apt/trusted.gpg.d/postgresql.gpg \
+    && curl -fsSL https://packages.microsoft.com/keys/microsoft.asc | gpg --dearmor -o /etc/apt/trusted.gpg.d/microsoft.gpg \
     && echo "deb http://apt.postgresql.org/pub/repos/apt/ $(lsb_release -cs)-pgdg main" > /etc/apt/sources.list.d/pgdg.list \
-    && apt-get update && apt-get install -y \
+    && echo "deb [signed-by=/etc/apt/trusted.gpg.d/microsoft.gpg] https://packages.microsoft.com/debian/11/prod bullseye main" > /etc/apt/sources.list.d/mssql-release.list \
+    && apt-get update && ACCEPT_EULA=Y apt-get install -y \
         postgresql-client-13 \
         postgresql-client-14 \
         postgresql-client-15 \
         postgresql-client-16 \
+        mssql-tools \
+        unixodbc-dev \
     && rm -rf /var/lib/apt/lists/*
 
 # Install sqlpackage for MSSQL

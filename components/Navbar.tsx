@@ -28,6 +28,16 @@ export default function Navbar() {
         >
           Schedules
         </Link>
+        <Link 
+          href="/restore" 
+          className={`px-6 py-2 rounded-xl text-sm font-bold transition-all duration-300 ${
+            pathname === '/restore' 
+              ? 'bg-gradient-to-r from-blue-600 to-purple-600 text-white shadow-lg' 
+              : 'text-gray-400 hover:text-gray-200 hover:bg-gray-800/50'
+          }`}
+        >
+          Restore
+        </Link>
       </div>
     </nav>
   );

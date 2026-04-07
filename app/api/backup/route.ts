@@ -7,7 +7,14 @@ import crypto from 'crypto';
 
 export async function POST(req: NextRequest) {
   const body = await req.json();
-  const { dbType, host, port, username, password, database, targetDirectory, filename, authDatabase, dbVersion, caCert, clientCert, clientKey } = body;
+  const { 
+    dbType, host, port, username, password, database, targetDirectory, filename, 
+    authDatabase, dbVersion, caCert, clientCert, clientKey,
+    isCron, retention, retentionType 
+  } = body;
+  
+  const mssqlBackupType = body.mssqlBackupType;
+  const { sshHost, sshUser, sshKey } = body;
 
   let tempFiles: string[] = [];
 
@@ -55,6 +62,32 @@ export async function POST(req: NextRequest) {
         if (clientCert && clientCert.trim() !== '') certPath = createTempCert(clientCert, 'cert');
         if (clientKey && clientKey.trim() !== '') keyPath = createTempCert(clientKey, 'key');
 
+        let sshTunnelProc: any = null;
+        let effectiveHost = host || '127.0.0.1';
+        let effectivePort = port || '3306';
+
+        if (body.sshHost && body.sshUser && body.sshKey) {
+          sendLog(`[INFO] Establishing SSH Tunnel to ${body.sshHost}...`);
+          const keyPath = createTempCert(body.sshKey, 'ssh-key');
+          const localPort = Math.floor(Math.random() * (65535 - 10000 + 1)) + 10000;
+          
+          sshTunnelProc = spawn('ssh', [
+            '-o', 'StrictHostKeyChecking=no',
+            '-o', 'BatchMode=yes',
+            '-L', `${localPort}:${effectiveHost}:${effectivePort}`,
+            `${body.sshUser}@${body.sshHost}`,
+            '-i', keyPath,
+            '-N'
+          ]);
+
+          // Wait a bit for the tunnel to establish
+          await new Promise(resolve => setTimeout(resolve, 2000));
+          
+          effectiveHost = '127.0.0.1';
+          effectivePort = localPort.toString();
+          sendLog(`[INFO] SSH Tunnel established on local port ${localPort}`);
+        }
+
         const baseName = filename ? filename.replace(/\.(sql|dump|bacpac)$/, '') : 'backup';
 
         if (dbType === 'mysql') {
@@ -62,7 +95,7 @@ export async function POST(req: NextRequest) {
           targetPath = path.join(targetDirectory, actualFileName);
           env.MYSQL_PWD = password || '';
           command = 'mysqldump';
-          args = ['-v', '-h', host || '127.0.0.1', '-P', port || '3306', '-u', username];
+          args = ['-v', '-h', effectiveHost, '-P', effectivePort, '-u', username];
           if (caPath) args.push(`--ssl-ca=${caPath}`);
           if (certPath) args.push(`--ssl-cert=${certPath}`);
           if (keyPath) args.push(`--ssl-key=${keyPath}`);
@@ -81,14 +114,14 @@ export async function POST(req: NextRequest) {
           }
           
           command = dbVersion ? `/usr/lib/postgresql/${dbVersion}/bin/pg_dump` : 'pg_dump';
-          args = ['-v', '-h', host || '127.0.0.1', '-p', port || '5432', '-U', username, '-d', database, '-F', 'c', '-f', targetPath];
+          args = ['-v', '-h', effectiveHost, '-p', effectivePort, '-U', username, '-d', database, '-F', 'c', '-f', targetPath];
           
         } else if (dbType === 'mongodb') {
           actualFileName = `${baseName}-${timestamp}`;
           targetPath = path.join(targetDirectory, actualFileName);
           command = 'mongodump';
-          args = ['-v', '--host', host || '127.0.0.1'];
-          if (port) args.push('--port', port);
+          args = ['-v', '--host', effectiveHost];
+          if (effectivePort) args.push('--port', effectivePort);
           args.push('-u', username);
           if (password) args.push('--password', password);
           args.push('-d', database);
@@ -108,22 +141,33 @@ export async function POST(req: NextRequest) {
           
           args.push('--out', targetPath);
         } else if (dbType === 'mssql') {
-          actualFileName = `${baseName}-${timestamp}.bacpac`;
+          const isNative = body.mssqlBackupType === 'bak';
+          actualFileName = `${baseName}-${timestamp}.${isNative ? 'bak' : 'bacpac'}`;
           targetPath = path.join(targetDirectory, actualFileName);
-          command = 'sqlpackage';
-          args = [
-             '/Action:Export',
-             `/ssn:${host || '127.0.0.1'},${port || '1433'}`,
-             `/sdn:${database}`,
-             `/su:${username}`,
-             `/sp:${password || ''}`,
-             `/tf:${targetPath}`
-          ];
           
-          if (caPath || certPath || keyPath) {
-             args.push('/SourceEncrypt:True');
+          if (isNative) {
+            command = '/opt/mssql-tools/bin/sqlcmd';
+            args = [
+              '-S', `${effectiveHost},${effectivePort}`,
+              '-U', username,
+              '-P', password || '',
+              '-Q', `BACKUP DATABASE [${database}] TO DISK = '${targetPath}' WITH FORMAT, INIT, SKIP, NOREWIND, NOUNLOAD, STATS = 10`
+            ];
           } else {
-             args.push('/SourceTrustServerCertificate:True');
+            command = 'sqlpackage';
+            args = [
+               '/Action:Export',
+               `/ssn:${effectiveHost},${effectivePort}`,
+               `/sdn:${database}`,
+               `/su:${username}`,
+               `/sp:${password || ''}`,
+               `/tf:${targetPath}`
+            ];
+            if (caPath || certPath || keyPath) {
+               args.push('/SourceEncrypt:True');
+            } else {
+               args.push('/SourceTrustServerCertificate:True');
+            }
           }
         }
 
@@ -140,8 +184,55 @@ export async function POST(req: NextRequest) {
         proc.stderr.on('data', (data) => controller.enqueue(data));
 
         proc.on('close', (code) => {
+          if (sshTunnelProc) {
+            sendLog(`[INFO] Closing SSH Tunnel...`);
+            sshTunnelProc.kill();
+          }
+
           if (code === 0) {
             sendLog(`\n[SUCCESS] Backup completed: ${actualFileName}`);
+
+            // Lifecycle Management (Cron only)
+            if (isCron && retention > 0) {
+              try {
+                const isDays = retentionType === 'days';
+                const policyMsg = isDays ? `last ${retention} days` : `last ${retention} backups`;
+                sendLog(`[INFO] Running lifecycle policy (Retention: keep ${policyMsg})...`);
+                const baseName = filename ? filename.replace(/\.(sql|dump|bacpac)$/, '') : 'backup';
+                
+                // Read all files in target directory
+                let files = fs.readdirSync(targetDirectory)
+                  .filter(f => f.startsWith(baseName))
+                  .map(f => ({
+                    name: f,
+                    path: path.join(targetDirectory, f),
+                    mtime: fs.statSync(path.join(targetDirectory, f)).mtimeMs
+                  }))
+                  .sort((a, b) => b.mtime - a.mtime); // Newest first
+
+                let toDelete: any[] = [];
+                
+                if (isDays) {
+                  const cutoff = Date.now() - (retention * 24 * 60 * 60 * 1000);
+                  toDelete = files.filter(f => f.mtime < cutoff);
+                } else {
+                  if (files.length > retention) {
+                    toDelete = files.slice(retention);
+                  }
+                }
+
+                toDelete.forEach(f => {
+                  try {
+                    fs.rmSync(f.path, { recursive: true, force: true });
+                    sendLog(`[CLEANUP] Deleted old backup: ${f.name}`);
+                  } catch (e: any) {
+                    sendLog(`[WARNING] Failed to delete ${f.name}: ${e.message}`);
+                  }
+                });
+              } catch (lifecycleErr: any) {
+                sendLog(`[WARNING] Lifecycle policy execution failed: ${lifecycleErr.message}`);
+              }
+            }
           } else {
             sendError(`Process exited with code ${code}`);
           }

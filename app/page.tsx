@@ -12,12 +12,19 @@ export default function Home() {
   const [filename, setFilename] = useState('');
   const [authDatabase, setAuthDatabase] = useState('admin');
   const [dbVersion, setDbVersion] = useState('16');
+  const [mssqlBackupType, setMssqlBackupType] = useState('bacpac');
   
   // SSL Certificates
   const [showSSL, setShowSSL] = useState(false);
   const [caCert, setCaCert] = useState('');
   const [clientCert, setClientCert] = useState('');
   const [clientKey, setClientKey] = useState('');
+  
+  // SSH Tunneling
+  const [showSsh, setShowSsh] = useState(false);
+  const [sshHost, setSshHost] = useState('');
+  const [sshUser, setSshUser] = useState('');
+  const [sshKey, setSshKey] = useState('');
   
   const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
   const [logs, setLogs] = useState('');
@@ -60,11 +67,15 @@ export default function Home() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ 
           dbType, host, port, username, password, database, targetDirectory, filename,
+          mssqlBackupType: dbType === 'mssql' ? mssqlBackupType : undefined,
           authDatabase: dbType === 'mongodb' ? authDatabase : undefined,
           dbVersion: dbType === 'postgresql' ? dbVersion : undefined,
           caCert: showSSL ? caCert : undefined,
           clientCert: showSSL ? clientCert : undefined,
           clientKey: showSSL ? clientKey : undefined,
+          sshHost: showSsh ? sshHost : undefined,
+          sshUser: showSsh ? sshUser : undefined,
+          sshKey: showSsh ? sshKey : undefined,
         }),
       });
       
@@ -152,6 +163,35 @@ export default function Home() {
                     </button>
                   ))}
                 </div>
+              </div>
+            )}
+            {dbType === 'mssql' && (
+              <div className="space-y-2">
+                <label className="text-[11px] font-semibold text-blue-400 uppercase tracking-widest">MSSQL Backup Strategy</label>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { id: 'bacpac', label: 'Export (.bacpac)', icon: '📦' },
+                    { id: 'bak', label: 'Native (.bak)', icon: '💾' }
+                  ].map(v => (
+                    <button
+                      type="button"
+                      key={v.id}
+                      onClick={() => setMssqlBackupType(v.id)}
+                      className={`py-2 rounded-lg border text-[10px] font-bold transition-all duration-200 flex items-center justify-center gap-2
+                        ${mssqlBackupType === v.id 
+                          ? 'bg-blue-900/30 border-blue-500 text-blue-300 shadow-[0_0_10px_rgba(59,130,246,0.1)]' 
+                          : 'bg-gray-800/50 border-gray-700 text-gray-400 hover:bg-gray-800 hover:border-gray-600'
+                        }`}
+                    >
+                      <span>{v.icon}</span> {v.label}
+                    </button>
+                  ))}
+                </div>
+                {mssqlBackupType === 'bak' && (
+                  <p className="text-[9px] text-blue-400/80 italic mt-1 leading-tight">
+                    * Native .bak requires shared volumes between the SQL Server and BackDB containers.
+                  </p>
+                )}
               </div>
             )}
 
@@ -260,6 +300,46 @@ export default function Home() {
                     </div>
                     <textarea value={clientKey} onChange={(e) => setClientKey(e.target.value)} placeholder="-----BEGIN PRIVATE KEY-----..."
                       className="w-full bg-gray-900 border border-gray-800 rounded px-2 py-2 text-[10px] focus:ring-1 focus:ring-purple-500 outline-none font-mono h-16 text-gray-400 resize-none whitespace-pre overflow-x-auto"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="border border-blue-900/30 rounded-lg p-3 bg-gray-950/50 mt-4">
+              <div className="flex items-center gap-2 cursor-pointer w-max" onClick={() => setShowSsh(!showSsh)}>
+                <input type="checkbox" checked={showSsh} readOnly className="h-3 w-3 accent-blue-600 rounded cursor-pointer" />
+                <label className="text-xs font-semibold text-blue-400 cursor-pointer hover:text-blue-300 transition-colors">
+                  SSH Tunneling (Experimental)
+                </label>
+              </div>
+
+              {showSsh && (
+                <div className="space-y-4 mt-4 pt-3 border-t border-gray-800">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">SSH Host</label>
+                      <input value={sshHost} onChange={(e) => setSshHost(e.target.value)} placeholder="ssh.server.com"
+                        className="w-full bg-gray-900 border border-gray-800 rounded px-2 py-1.5 text-xs focus:ring-1 focus:ring-blue-500 outline-none"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">SSH User</label>
+                      <input value={sshUser} onChange={(e) => setSshUser(e.target.value)} placeholder="ubuntu"
+                        className="w-full bg-gray-900 border border-gray-800 rounded px-2 py-1.5 text-xs focus:ring-1 focus:ring-blue-500 outline-none"
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex justify-between items-end">
+                      <label className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">SSH Private Key</label>
+                      <label className="text-[10px] bg-blue-900/40 hover:bg-blue-800/60 text-blue-300 px-2 py-0.5 rounded cursor-pointer transition">
+                        Select Key File
+                        <input type="file" className="hidden" onChange={(e) => handleFileUpload(e, setSshKey)} />
+                      </label>
+                    </div>
+                    <textarea value={sshKey} onChange={(e) => setSshKey(e.target.value)} placeholder="-----BEGIN OPENSSH PRIVATE KEY-----..."
+                      className="w-full bg-gray-900 border border-gray-800 rounded px-2 py-2 text-[10px] focus:ring-1 focus:ring-blue-500 outline-none font-mono h-24 text-gray-400 resize-none whitespace-pre overflow-x-auto"
                     />
                   </div>
                 </div>

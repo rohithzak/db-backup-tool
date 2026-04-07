@@ -77,10 +77,20 @@ const refreshJobs = () => {
                     payload.authDatabase = decrypt(payload.authDatabaseEncrypted);
                     delete payload.authDatabaseEncrypted;
                 }
+                
+                if (payload.sshKeyEncrypted) {
+                    payload.sshKey = decrypt(payload.sshKeyEncrypted);
+                    delete payload.sshKeyEncrypted;
+                }
                 const res = await fetch('http://127.0.0.1:3000/api/backup', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(payload)
+                    body: JSON.stringify({
+                        ...payload,
+                        isCron: true,
+                        retention: job.retention || 0,
+                        retentionType: job.retentionType || 'count'
+                    })
                 });
                 
                 // Consume the SSE stream sequentially to clear the buffer

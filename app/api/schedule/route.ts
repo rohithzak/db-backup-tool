@@ -24,13 +24,18 @@ export async function GET() {
     const jobs = JSON.parse(fs.readFileSync(JOBS_FILE, 'utf-8'));
     // Return jobs without encrypted data, and mask SSL fields
     const safeJobs = jobs.map((job: any) => {
-      const { passwordEncrypted, caCertEncrypted, clientCertEncrypted, clientKeyEncrypted, authDatabaseEncrypted, ...safe } = job;
+      const { 
+        passwordEncrypted, caCertEncrypted, clientCertEncrypted, clientKeyEncrypted, 
+        authDatabaseEncrypted, sshKeyEncrypted, 
+        ...safe 
+      } = job;
       return {
         ...safe,
-        authDatabase: authDatabaseEncrypted ? '******' : undefined, // We'll need to decrypt this if we want to show it, or just keep it hidden
+        authDatabase: authDatabaseEncrypted ? '******' : undefined,
         hasCaCert: !!caCertEncrypted,
         hasClientCert: !!clientCertEncrypted,
         hasClientKey: !!clientKeyEncrypted,
+        hasSshKey: !!sshKeyEncrypted,
       };
     });
     return Response.json(safeJobs);
@@ -66,6 +71,10 @@ export async function POST(req: NextRequest) {
     if (jobConfig.authDatabase) {
       jobConfig.authDatabaseEncrypted = encrypt(jobConfig.authDatabase);
       delete jobConfig.authDatabase;
+    }
+    if (jobConfig.sshKey) {
+      jobConfig.sshKeyEncrypted = encrypt(jobConfig.sshKey);
+      delete jobConfig.sshKey;
     }
 
     // Ensure directory presence
